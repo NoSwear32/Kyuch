@@ -599,7 +599,7 @@ await shot('manyurls');
 await page.click('tbody tr:has-text("Many")', { button: 'right' }); await page.hover('#ctxMenu .subwrap:has-text("Open URL")');
 await page.click('#ctxMenu .sub button:has-text("three.example")'); await page.waitForTimeout(300);
 ok((await app.evaluate(() => globalThis.__opened)).at(-1) === 'https://three.example', 'right-click, Open URL offers each address');
-await page.fill('#search', 'three.example').catch(async () => { await page.click('#btnSearch'); await page.fill('#search', 'three.example'); });
+await page.click('#btnSearch'); await page.fill('#search', 'three.example');
 ok((await page.textContent('#list')).includes('Many'), 'search finds an entry by any of its URLs');
 await page.fill('#search', ''); await page.click('.node.dbroot >> nth=0');
 const wU2 = await openEditor(async () => { await page.click('tbody tr:has-text("Many")', { button: 'right' }); await page.click('#ctxMenu button:has-text("Edit entry")'); });
