@@ -66,6 +66,18 @@ function tickOtp() {
 for (const id of ['oSecret', 'oDigits', 'oPeriod', 'oAlg']) $(id).addEventListener('input', () => { otpTouched = true; otpPreview(); });
 $('oCopy').onclick = () => act(async () => { await call('clip:copy', { text: $('oCode').textContent.replace(' ', '') }); toast('One-time password copied'); });
 
+// ---------- extra URL fields: "+" adds one, up to 10 addresses in all ----------
+const MAX_URLS = 10;
+const moreInputs = () => [...$('eMoreUrls').querySelectorAll('input')];
+const syncUrlAdd = () => { $('eUrlAdd').disabled = moreInputs().length >= MAX_URLS - 1; };
+function urlRow(value) {
+  const input = h('input', { placeholder: 'https://', 'aria-label': 'Another URL' });
+  input.value = value;
+  const row = h('div', { class: 'row' }, input, h('button', { type: 'button', title: 'Remove this URL', 'aria-label': 'Remove this URL', onclick: () => { row.remove(); syncUrlAdd(); } }, '×'));
+  $('eMoreUrls').append(row); syncUrlAdd();
+  return input;
+}
+
 // ---------- entry ----------
 function startEntry() {
   const base = ctx.entry || { title: '', username: '', password: '', url: '', notes: '', icon: 0, tags: [], autoType: true, autoTypeSeq: '', otp: '' };
@@ -74,6 +86,8 @@ function startEntry() {
   let ico = { icon: base.icon, customIcon: base.customIcon ?? null };
   iconButton($('eIcon'), () => ico, (v) => (ico = v));
   $('eTitle').value = base.title; $('eUser').value = base.username; $('ePass').value = base.password; $('ePass').type = 'password'; $('eShow').textContent = 'Show';
+  $('eMoreUrls').replaceChildren(); (base.moreUrls ?? []).forEach(urlRow); syncUrlAdd();
+  $('eUrlAdd').onclick = () => urlRow('').focus();
   $('eUrl').value = base.url; $('eNotes').value = base.notes; $('eTags').value = base.tags.join(', ');
   $('eAuto').checked = base.autoType; $('eSeq').value = base.autoTypeSeq;
   const inh = ctx.inheritedSeq;
@@ -91,7 +105,7 @@ function startEntry() {
     // An unusable one-time password must not be saved silently. (Stored data we cannot read, e.g. a Steam link, is left exactly as it is unless this tab is touched.)
     if (otpState.bad && otpTouched) { setTab('otp'); $('edErr').textContent = 'Fix the one-time password, or clear that field.'; return; }
     const p = {
-      title: $('eTitle').value, username: $('eUser').value, password: $('ePass').value, url: $('eUrl').value.trim(), notes: $('eNotes').value, icon: ico.icon, customIcon: ico.customIcon,
+      title: $('eTitle').value, username: $('eUser').value, password: $('ePass').value, url: $('eUrl').value.trim(), moreUrls: moreInputs().map((i) => i.value.trim()).filter(Boolean), notes: $('eNotes').value, icon: ico.icon, customIcon: ico.customIcon,
       tags: $('eTags').value.split(',').map((t) => t.trim()).filter(Boolean), autoType: $('eAuto').checked, autoTypeSeq: $('eSeq').value.trim(),
       ...(otpTouched ? { otp: otpState.uri } : {}), // an untouched link is saved exactly as stored
     };

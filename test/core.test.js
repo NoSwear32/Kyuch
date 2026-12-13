@@ -352,6 +352,31 @@ test('importGroup copies a whole database: folders, entries, folder settings and
   } finally { fs.rmSync(tmp + '.a', { force: true }); fs.rmSync(tmp + '.b', { force: true }); }
 });
 
+test('an entry holds up to 10 URLs: the first in URL, the rest in KP2A_URL fields', async () => {
+  const v = await Vault.create(tmp + '.u', 'p');
+  try {
+    const id = v.addEntry(v.root.uuid.id, { title: 'T', url: 'a.com', moreUrls: [' b.com ', '', 'c.com'] });
+    const e = v.entry(id);
+    assert.deepEqual([e.fields.get('URL'), e.fields.get('KP2A_URL'), e.fields.get('KP2A_URL_1')], ['a.com', 'b.com', 'c.com']);
+    assert.deepEqual([v.url(id), v.url(id, 1), v.url(id, 2), v.url(id, 3)], ['a.com', 'b.com', 'c.com', '']);
+    e.fields.set('Custom', 'kept');
+    const history = e.history.length;
+    v.updateEntry(id, { moreUrls: ['b.com', 'd.com'] });
+    assert.deepEqual([v.getEntry(id).moreUrls, e.history.length], [['b.com', 'd.com'], history + 1], 'changing only an extra URL is a change');
+    v.updateEntry(id, { moreUrls: [] });
+    assert.deepEqual([...e.fields.keys()].filter((k) => k.startsWith('KP2A')), []);
+    assert.deepEqual([e.fields.get('URL'), e.fields.get('Custom')], ['a.com', 'kept']);
+    const many = (n) => Array.from({ length: n }, (_, i) => `u${i}.com`);
+    v.updateEntry(id, { moreUrls: many(9) });
+    assert.throws(() => v.updateEntry(id, { moreUrls: many(10) }), /up to 10/);
+    assert.throws(() => v.addEntry(v.root.uuid.id, { title: 'x', moreUrls: many(10) }), /up to 10/);
+    assert.equal(v.root.entries.length, 1, 'the refused entry was not half-created');
+    many(12).forEach((u, i) => e.fields.set(i ? `KP2A_URL_${i}` : 'KP2A_URL', u)); // as another app might
+    v.updateEntry(id, { title: 'renamed', moreUrls: many(12) });
+    assert.deepEqual(v.getEntry(id).moreUrls, many(12), 'more than the limit from elsewhere survives an edit, in order');
+  } finally { fs.rmSync(tmp + '.u', { force: true }); }
+});
+
 test('importEntry copies an entry between databases with everything it carries; owns() tells them apart', async () => {
   const a = await Vault.create(tmp + '.a', 'pa'), b = await Vault.create(tmp + '.b', 'pb');
   try {

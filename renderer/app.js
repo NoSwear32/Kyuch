@@ -93,7 +93,7 @@ function visibleEntries() {
   const q = query.toLowerCase(), out = [];
   for (const { g } of groups.values()) {
     if (g.isBin || !g.effective.searching.value) continue;
-    for (const e of g.entries) if ([e.title, e.username, e.url, e.notes, e.tags.join(' ')].some((f) => f.toLowerCase().includes(q))) out.push({ e, g });
+    for (const e of g.entries) if ([e.title, e.username, e.url, ...e.moreUrls, e.notes, e.tags.join(' ')].some((f) => f.toLowerCase().includes(q))) out.push({ e, g });
   }
   return out;
 }
@@ -158,7 +158,8 @@ function renderDetail() {
   const { e, g } = hit;
   const field = (label, text, ...btns) => h('div', { class: 'field' }, h('label', {}, label), h('div', { class: 'v' }, h('span', {}, text), btns));
   const shown = reveal?.id === e.id, pw = shown ? reveal.text : '••••••••';
-  const copyBtn = (field) => ib('Copy', 'copy', { title: `Copy ${field}`, onclick: () => copy(e.id, field) });
+  const copyBtn = (field, n) => ib('Copy', 'copy', { title: `Copy ${field}`, onclick: () => copy(e.id, field, n) });
+  const links = urlsOf(e);
   $('detail').replaceChildren(...[
     h('h2', {}, iconNode(e, 0), e.title),
     h('div', { class: 'muted' }, pathOf(g.id) || g.name),
@@ -167,7 +168,7 @@ function renderDetail() {
       ib(shown ? 'Hide' : 'Show', shown ? 'eye-off' : 'eye', { title: shown ? 'Hide password' : 'Show password', onclick: () => act(async () => { reveal = shown ? null : { id: e.id, text: (await call('entry:get', { id: e.id })).password }; renderDetail(); }) }),
       copyBtn('password')),
     e.hasOtp ? otpField(e) : null,
-    e.url ? field('URL', e.url, copyBtn('url'), ib('Open', 'open', { title: 'Open the URL in the browser', onclick: () => act(() => call('entry:open', { id: e.id })) })) : null,
+    ...links.map(({ u, n }, i) => field(links.length > 1 ? `URL ${i + 1}` : 'URL', u, copyBtn('url', n), ib('Open', 'open', { title: 'Open the URL in the browser', onclick: () => act(() => call('entry:open', { id: e.id, n })) }))),
     e.tags.length ? field('Tags', e.tags.join(', ')) : null,
     h('div', { class: 'actions' },
       ib('Auto-type', 'keyboard', { class: 'primary', onclick: () => autoType(e.id) }),
@@ -178,7 +179,9 @@ function renderDetail() {
 }
 
 // ---------- actions ----------
-const copy = (id, field) => act(async () => { await call('entry:copy', { id, field }); toast(field === 'otp' ? 'One-time password copied' : `${field[0].toUpperCase() + field.slice(1)} copied`); });
+const copy = (id, field, n) => act(async () => { await call('entry:copy', { id, field, n }); toast(field === 'otp' ? 'One-time password copied' : field === 'url' ? 'URL copied' : `${field[0].toUpperCase() + field.slice(1)} copied`); });
+// an entry's addresses; n is the position the main process knows each one by
+const urlsOf = (e) => [e.url, ...e.moreUrls].map((u, n) => ({ u, n })).filter((x) => x.u);
 const autoType = (id) => act(() => call('entry:autotype', { id }));
 // A reply of null means "locked". If the page is already on the lock screen (the user locked while this was in flight), do not redo the lock-screen reset:
 // that would hide the unlock form they may already be typing into.
@@ -376,7 +379,7 @@ async function entryMenu(ev, e, g) {
   if (ids.length > 1) return selectionMenu(at);
   browserList ??= await call('browsers:list');
   const item = menuItem;
-  const open = (browser) => () => act(() => call('entry:open', { id: e.id, browser }));
+  const links = urlsOf(e), open = (browser, n = links[0]?.n) => () => act(() => call('entry:open', { id: e.id, browser, n }));
   const copyMenu = subMenu('Copy to', dest(folders(), (to) => copyTo(ids, to)));      // any folder of any open database
   showCtx(at, [
     item('Edit entry', () => editEntry(e.id)),
@@ -385,8 +388,8 @@ async function entryMenu(ev, e, g) {
     item('Copy password', () => copy(e.id, 'password')),
     item('Auto-type', () => autoType(e.id)),
     h('hr', { class: 'sep' }),
-    item('Open URL', open(undefined), !e.url),
-    e.url ? subMenu('Open with', browserList.map((b) => item(b.label, open(b.id)))) : item('Open with', () => {}, true),
+    links.length > 1 ? subMenu('Open URL', links.map(({ u, n }) => item(u, open(undefined, n)))) : item('Open URL', open(undefined), !links.length),
+    links.length ? subMenu('Open with', browserList.map((b) => item(b.label, open(b.id)))) : item('Open with', () => {}, true), // the first address
     h('hr', { class: 'sep' }),
     (() => { const list = folders(dbOf(g.id)).filter(([n]) => n.id !== g.id); return list.length ? subMenu('Move to', dest(list, (to) => move(e.id, to))) : item('Move to', () => {}, true); })(),
     copyMenu,

@@ -330,18 +330,20 @@ const handlers = {
     return { uri: totp.build(c), digits: c.digits, period: c.period, algorithm: c.algorithm, ...totp.code(c) };
   },
 
-  'entry:copy': ({ id, field }) => {
+  'entry:copy': ({ id, field, n }) => { // `n`: which of the entry's URLs
     if (field === 'otp') { // copy the current code, not the secret
       const c = V(id).otpInfo(id);
       if (!c) throw new Error('This entry has no one-time password');
       return copy(c.code, V(id).clipboardClear(id));
     }
-    const f = { username: 'UserName', password: 'Password', url: 'URL' }[field];
+    if (field === 'url') return copy(V(id).url(id, n), V(id).clipboardClear(id));
+    const f = { username: 'UserName', password: 'Password' }[field];
     if (!f) throw new Error('Unknown field');
     copy(V(id).secret(id, f), V(id).clipboardClear(id));
   },
-  'entry:open': ({ id, browser }) => { // `browser`: one-off choice from the "Open with" menu; otherwise the one chosen in Settings
-    let u = V(id).secret(id, 'URL').trim();
+  'entry:open': ({ id, browser, n }) => { // `browser`: one-off choice from the "Open with" menu; otherwise the one chosen in Settings
+    let u = V(id).url(id, n).trim(); // the page only names an entry and a position, never an address
+    if (!u) throw new Error('This entry has no URL there');
     if (!/^[a-z][a-z0-9+.-]*:/i.test(u)) u = 'https://' + u;
     if (browser !== undefined && !browsers.IDS.has(browser)) throw new Error('Unknown browser');
     return browsers.openUrl(u, browser ?? cfg.browser, shell);

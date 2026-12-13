@@ -100,6 +100,17 @@ async function renameReplacing(from, to, tries = 6) {
 
 const str = (v) => (v instanceof ProtectedValue ? v.getText() : v || '');
 
+// An entry's first address is the standard URL field. Further ones go in KP2A_URL, KP2A_URL_1, ... as Keepass2Android and KeePassXC name them.
+const MAX_URLS = 10; // the standard one included
+const urlKeys = (e) => [...e.fields.keys()].filter((k) => /^KP2A_URL(_\d+)?$/.test(k)).sort((a, b) => (Number(a.slice(9)) || 0) - (Number(b.slice(9)) || 0));
+const moreUrls = (e) => urlKeys(e).map((k) => str(e.fields.get(k))).filter(Boolean);
+// An entry another app gave more than the limit keeps them all; it just cannot gain any.
+const checkUrls = (list, had = 0) => {
+  if (list === undefined) return;
+  if (!Array.isArray(list) || list.some((u) => typeof u !== 'string')) throw new Error('Invalid URL list');
+  if (list.length > Math.max(MAX_URLS - 1, had)) throw new Error(`An entry can have up to ${MAX_URLS} URLs`);
+};
+
 class Vault {
   constructor(db, path) { this.db = db; this.path = path; this.rev = 0; this.savedRev = 0; }
 
@@ -221,7 +232,7 @@ class Vault {
         effective: eff,
         entries: g.entries.map((e) => ({
           id: e.uuid.id, title: str(e.fields.get('Title')), username: str(e.fields.get('UserName')),
-          url: str(e.fields.get('URL')), notes: str(e.fields.get('Notes')), icon: e.icon ?? 0, customIcon: e.customIcon?.id ?? null,
+          url: str(e.fields.get('URL')), moreUrls: moreUrls(e), notes: str(e.fields.get('Notes')), icon: e.icon ?? 0, customIcon: e.customIcon?.id ?? null,
           tags: e.tags, hasOtp: e.fields.has('otp'), searchable: eff.searching.value,
           autoType: e.autoType.enabled, autoTypeSeq: e.autoType.defaultSequence || '',
         })),
@@ -277,6 +288,7 @@ class Vault {
 
   // ---- entries ----
   addEntry(groupId, props) {
+    checkUrls(props.moreUrls);
     const e = this.db.createEntry(this.group(groupId));
     this._fill(e, props);
     return e.uuid.id;
@@ -284,6 +296,7 @@ class Vault {
 
   updateEntry(id, props) {
     const e = this.entry(id);
+    checkUrls(props.moreUrls, urlKeys(e).length);
     if (!this._differs(id, props)) return; // pressing OK without changing anything must not add an identical history snapshot (it holds the password)
     e.pushHistory();
     this._fill(e, props);
@@ -299,6 +312,7 @@ class Vault {
     const set = { title: 'Title', username: 'UserName', url: 'URL', notes: 'Notes' };
     for (const [k, f] of Object.entries(set)) if (p[k] !== undefined) e.fields.set(f, p[k]);
     if (p.password !== undefined) e.fields.set('Password', ProtectedValue.fromString(p.password));
+    if (p.moreUrls !== undefined) this._setMoreUrls(e, p.moreUrls.map((u) => u.trim()).filter(Boolean));
     this._setIcon(e, p);
     if (p.tags !== undefined) e.tags = p.tags;
     if (p.otp !== undefined) { // otpauth:// link in the protected 'otp' field, as KeePassXC does
@@ -309,17 +323,25 @@ class Vault {
     this.touch();
   }
 
+  _setMoreUrls(e, list) {
+    if (JSON.stringify(list) === JSON.stringify(moreUrls(e))) return; // unchanged: leave the other app's field names alone
+    const old = new Map(urlKeys(e).map((k) => [str(e.fields.get(k)), e.fields.get(k)])); // a value that was stored protected stays protected
+    for (const k of urlKeys(e)) e.fields.delete(k);
+    list.forEach((u, i) => e.fields.set(i ? `KP2A_URL_${i}` : 'KP2A_URL', old.get(u) ?? u));
+  }
+
   deleteEntry(id) { this.remove(this.entry(id)); }
 
   // Full entry including the password, for the edit dialog only.
   getEntry(id) {
     const e = this.entry(id);
     return { id, title: str(e.fields.get('Title')), username: str(e.fields.get('UserName')), password: str(e.fields.get('Password')),
-      url: str(e.fields.get('URL')), notes: str(e.fields.get('Notes')), icon: e.icon ?? 0, customIcon: e.customIcon?.id ?? null, tags: e.tags, otp: str(e.fields.get('otp')),
+      url: str(e.fields.get('URL')), moreUrls: moreUrls(e), notes: str(e.fields.get('Notes')), icon: e.icon ?? 0, customIcon: e.customIcon?.id ?? null, tags: e.tags, otp: str(e.fields.get('otp')),
       autoType: e.autoType.enabled, autoTypeSeq: e.autoType.defaultSequence || '' };
   }
 
   secret(id, field) { return str(this.entry(id).fields.get(field)); }
+  url(id, n = 0) { const e = this.entry(id); return n ? moreUrls(e)[n - 1] ?? '' : str(e.fields.get('URL')); } // n: 0 = the first address
 
   // Current one-time code for an entry, or null if it has none. Throws a readable error if the stored data is unusable.
   otpInfo(id, now = Date.now()) {

@@ -576,6 +576,36 @@ await page.click('#btnLock'); await page.waitForSelector('#lock:not([hidden])');
 await page.click('#recent .recentrow:has-text("e2e") .grow'); await page.fill('#unlockPw', 'hunter2'); await page.press('#unlockPw', 'Enter'); await page.waitForSelector('#app:not([hidden])');
 await page.click('.node.dbroot');
 
+// ---- several URLs in one entry ----
+const wU = await addEntryWin();
+await wU.fill('#eTitle', 'Many'); await wU.fill('#eUrl', 'one.example');
+await wU.click('#eUrlAdd'); await wU.click('#eUrlAdd');
+const extra = wU.locator('#eMoreUrls input');
+await extra.nth(0).fill('two.example'); await extra.nth(1).fill('three.example');
+for (let i = 0; i < 7; i++) await wU.click('#eUrlAdd');
+ok((await extra.count()) === 9 && await wU.isDisabled('#eUrlAdd'), '+ adds URL fields and stops at 10 in all');
+await shotEditor('urls');
+await wU.locator('#eMoreUrls button').last().click();
+ok((await extra.count()) === 8 && await wU.isEnabled('#eUrlAdd'), 'removing one lets another be added');
+await Promise.all([wU.waitForEvent('close'), extra.nth(1).press('Enter').catch(() => {})]); // the window closes under the key press
+ok(true, 'Enter in a URL field saves (it does not press + or \u00d7)');
+await page.click('tbody tr:has-text("Many")'); await page.waitForTimeout(200);
+const urlLabels = await page.evaluate(() => [...document.querySelectorAll('#detail .field label')].map((l) => l.textContent).filter((t) => t.startsWith('URL')));
+ok(urlLabels.join() === 'URL 1,URL 2,URL 3', 'the detail pane lists every URL, empty fields dropped: ' + urlLabels.join());
+const before = (await app.evaluate(() => globalThis.__opened)).length;
+await page.click('#detail .field:has-text("URL 2") button[aria-label="Open"]'); await page.click('#detail .field:has-text("URL 3") button[aria-label="Copy"]'); await page.waitForTimeout(300);
+ok((await app.evaluate(() => globalThis.__opened)).slice(before).join() === 'https://two.example' && await app.evaluate(({ clipboard }) => clipboard.readText()) === 'three.example', 'Open and Copy act on their own URL');
+await shot('manyurls');
+await page.click('tbody tr:has-text("Many")', { button: 'right' }); await page.hover('#ctxMenu .subwrap:has-text("Open URL")');
+await page.click('#ctxMenu .sub button:has-text("three.example")'); await page.waitForTimeout(300);
+ok((await app.evaluate(() => globalThis.__opened)).at(-1) === 'https://three.example', 'right-click, Open URL offers each address');
+await page.fill('#search', 'three.example').catch(async () => { await page.click('#btnSearch'); await page.fill('#search', 'three.example'); });
+ok((await page.textContent('#list')).includes('Many'), 'search finds an entry by any of its URLs');
+await page.fill('#search', ''); await page.click('.node.dbroot >> nth=0');
+const wU2 = await openEditor(async () => { await page.click('tbody tr:has-text("Many")', { button: 'right' }); await page.click('#ctxMenu button:has-text("Edit entry")'); });
+ok((await wU2.evaluate(() => [...document.querySelectorAll('#eMoreUrls input')].map((i) => i.value).join())) === 'two.example,three.example', 'the extra URLs are there when the entry is edited again');
+await cancelWin(wU2);
+await page.click('#btnSave'); await page.waitForTimeout(500);
 // ---- window buttons, logo menu, Settings/About on the database screen ----
 await page.hover('#wMin');
 const circ = await page.evaluate(() => { const b = document.getElementById('wMin'), cs = getComputedStyle(b); return { bg: cs.backgroundColor, radius: cs.borderRadius, w: Math.round(b.getBoundingClientRect().width) }; });
