@@ -190,7 +190,10 @@ class Vault {
   }
   owns(id) { return !!this.db.getGroup(id) || [...this.root.allEntries()].some((e) => e.uuid.id === id); } // does this id belong to this database?
   // Does it hold any folder or entry id that `other` also has? (A copy of the same file does.) Actions are routed by id, so such two cannot be open together.
-  clashes(other) { return [...this.root.allGroups(), ...this.root.allEntries()].some((x) => other.owns(x.uuid.id)); }
+  clashes(other) {
+    const ids = (v) => [...v.root.allGroups(), ...v.root.allEntries()].map((x) => x.uuid.id), held = new Set(ids(other));
+    return ids(this).some((id) => held.has(id));
+  }
   // Copy an entry out of another open database (or this one) with everything it carries: custom fields, attachments, history, icon.
   importEntry(groupId, src, id) { this.db.importEntry(src.entry(id), this.group(groupId), src.db); this.touch(); }
   // "Copy whole": everything in another open database goes into a new folder here. Its Recycle Bin stays behind.

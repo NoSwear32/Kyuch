@@ -345,6 +345,10 @@ test('importGroup copies a whole database: folders, entries, folder settings and
     assert.throws(() => a.importGroup(mail, a), /another database/);
     b.updateGroup(b.root.uuid.id, { name: 'Renamed' });
     assert.equal(b.tree().name, 'Renamed');
+    // other apps give the top folder its own name (KeePassXC: "Root"): saving Edit without touching the name must not rename the database
+    b.root.name = 'Root';
+    b.updateGroup(b.root.uuid.id, { name: b.tree().name, notes: 'only the comment changed' });
+    assert.deepEqual([b.tree().name, b.root.name], ['Renamed', 'Root']);
   } finally { fs.rmSync(tmp + '.a', { force: true }); fs.rmSync(tmp + '.b', { force: true }); }
 });
 
