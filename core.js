@@ -189,8 +189,22 @@ class Vault {
     throw new Error('Entry not found');
   }
   owns(id) { return !!this.db.getGroup(id) || [...this.root.allEntries()].some((e) => e.uuid.id === id); } // does this id belong to this database?
+  // Does it hold any folder or entry id that `other` also has? (A copy of the same file does.) Actions are routed by id, so such two cannot be open together.
+  clashes(other) { return [...this.root.allGroups(), ...this.root.allEntries()].some((x) => other.owns(x.uuid.id)); }
   // Copy an entry out of another open database (or this one) with everything it carries: custom fields, attachments, history, icon.
   importEntry(groupId, src, id) { this.db.importEntry(src.entry(id), this.group(groupId), src.db); this.touch(); }
+  // "Copy whole": everything in another open database goes into a new folder here. Its Recycle Bin stays behind.
+  importGroup(parentId, src, from = src.root, into = this.group(parentId)) {
+    if (src === this) throw new Error('Choose a folder in another database');
+    const g = this.db.createGroup(into, (from === src.root && src.db.meta.name) || from.name);
+    for (const k of ['icon', 'notes', 'enableAutoType', 'enableSearching', 'defaultAutoTypeSeq']) g[k] = from[k];
+    if (from.customData) g.customData = new Map(from.customData); // the folder's own Kyuch settings
+    const image = from.customIcon && src.db.meta.customIcons.get(from.customIcon.id);
+    if (image) { this.db.meta.customIcons.set(from.customIcon.id, image); g.customIcon = from.customIcon; }
+    for (const e of from.entries) this.db.importEntry(e, g, src.db);
+    for (const c of from.groups) if (c !== src.bin) this.importGroup(null, src, c, g);
+    this.touch();
+  }
   inBin(item) { const b = this.bin; for (let g = item; g; g = g.parentGroup) if (g === b) return true; return false; }
 
   // ---- renderer-safe view (no passwords) ----
@@ -199,7 +213,7 @@ class Vault {
     const walk = (g) => {
       const eff = resolveAll(g);
       return {
-        id: g.uuid.id, name: g.name, icon: g.icon ?? 48, customIcon: g.customIcon?.id ?? null, notes: g.notes || '', isBin: g === bin,
+        id: g.uuid.id, name: (g === this.root && this.db.meta.name) || g.name, icon: g.icon ?? 48, customIcon: g.customIcon?.id ?? null, notes: g.notes || '', isBin: g === bin,
         raw: Object.fromEntries(Object.keys(DEFAULTS).map((k) => [k, rawSetting(g, k)])),
         effective: eff,
         entries: g.entries.map((e) => ({
@@ -226,7 +240,8 @@ class Vault {
 
   updateGroup(id, { name, icon, customIcon, notes, settings }) {
     const g = this.group(id);
-    if (name !== undefined) g.name = name || 'New folder'; // an empty name would leave an unlabelled, hard-to-click row
+    if (name !== undefined && g !== this.root) g.name = name || 'New folder'; // an empty name would leave an unlabelled, hard-to-click row
+    else if (name && name !== (this.db.meta.name || g.name)) g.name = this.db.meta.name = name; // renaming the database
     this._setIcon(g, { icon, customIcon });
     if (notes !== undefined) g.notes = notes;
     if (settings) writeSettings(g, settings);

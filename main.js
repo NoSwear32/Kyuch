@@ -75,7 +75,7 @@ async function canLeave(list = vaults) {
   return true;
 }
 
-const dbState = (v) => ({ name: v.db.meta.name, path: v.path, dirty: v.dirty, legacy: v.legacy, binEnabled: v.binEnabled, root: v.tree(), icons: v.icons() });
+const dbState = (v) => { const root = v.tree(); return { name: root.name, path: v.path, dirty: v.dirty, legacy: v.legacy, binEnabled: v.binEnabled, root, icons: v.icons() }; };
 const state = () => vaults.length ? { dbs: vaults.map(dbState), defaults: DEFAULTS, cfg } : null;
 
 // Idle auto-lock must never wait on a modal (the user is away): save atomically, then lock. Everything else asks about unsaved changes first.
@@ -283,6 +283,7 @@ const handlers = {
       if (e.code === 'EACCES') throw new Error('Kyuch is not allowed to read that file');
       throw new Error(/credentials|hmac|key/i.test(e.message) || e.code === 'InvalidKey' ? 'Wrong master password' : e.message.replaceAll(p, 'the database'));
     }
+    if (vaults.some((x) => v.clashes(x))) throw new Error('This is a copy of a database that is already open. Close that one first.');
     return adopt(v);
   },
   'db:save': async () => { // every database with unsaved changes
@@ -317,6 +318,7 @@ const handlers = {
     for (const [v, id] of srcs) to.importEntry(toId, v, id);
     return state();
   },
+  'group:copyTo': ({ id, toId }) => (V(toId).importGroup(toId, V(id), V(id).group(id)), state()), // "Copy whole"
   'entry:add': ({ groupId, ...p }) => (V(groupId).addEntry(groupId, p), state()),
   'entry:update': ({ id, ...p }) => (V(id).updateEntry(id, p), state()),
   'entry:delete': ({ id }) => (V(id).deleteEntry(id), state()),

@@ -326,6 +326,28 @@ test('concurrent saves are serialized: all succeed, nothing is left over, the la
   fsx.rmSync(dir, { recursive: true, force: true });
 });
 
+test('importGroup copies a whole database: folders, entries, folder settings and icons, not the Recycle Bin', async () => {
+  const a = await Vault.create(tmp + '.a', 'pa', 'work'), b = await Vault.create(tmp + '.b', 'pb');
+  try {
+    const icon = a.addIcon(Buffer.from('89504e470d0a1a0a', 'hex'));
+    const mail = a.addGroup(a.root.uuid.id, { name: 'Mail', customIcon: icon, notes: 'n', settings: { autoTypeSeq: '{PASSWORD}', clipboardClear: 7 } });
+    a.addEntry(a.addGroup(mail, { name: 'Deep' }), { title: 'D', password: 'deep' });
+    a.addEntry(a.root.uuid.id, { title: 'Top', password: 'top' });
+    a.deleteEntry(a.addEntry(a.root.uuid.id, { title: 'Binned', password: 'x' }));
+    b.importGroup(b.root.uuid.id, a, a.root);
+    const copy = b.tree().groups.find((g) => g.name === 'work');
+    assert.deepEqual(copy.entries.map((e) => e.title), ['Top']);
+    assert.deepEqual(copy.groups.map((g) => g.name), ['Mail'], 'the Recycle Bin stays behind');
+    const m = copy.groups[0];
+    assert.deepEqual([m.notes, m.effective.autoTypeSeq.value, m.effective.clipboardClear.value, m.customIcon], ['n', '{PASSWORD}', 7, icon]);
+    assert.ok(b.icons()[icon], 'the folder icon image came along');
+    assert.equal(b.getEntry(m.groups[0].entries[0].id).password, 'deep');
+    assert.throws(() => a.importGroup(mail, a), /another database/);
+    b.updateGroup(b.root.uuid.id, { name: 'Renamed' });
+    assert.equal(b.tree().name, 'Renamed');
+  } finally { fs.rmSync(tmp + '.a', { force: true }); fs.rmSync(tmp + '.b', { force: true }); }
+});
+
 test('importEntry copies an entry between databases with everything it carries; owns() tells them apart', async () => {
   const a = await Vault.create(tmp + '.a', 'pa'), b = await Vault.create(tmp + '.b', 'pb');
   try {
@@ -339,5 +361,9 @@ test('importEntry copies an entry between databases with everything it carries; 
     assert.notEqual(copy.uuid.id, id);
     assert.ok(a.owns(id) && !b.owns(id) && b.owns(copy.uuid.id) && b.owns(b.root.uuid.id) && !a.owns(b.root.uuid.id));
     assert.equal(a.root.entries.length, 1, 'the original stays');
+    await a.save(); fs.copyFileSync(tmp + '.a', tmp + '.a2');
+    const twin = await Vault.open(tmp + '.a2', 'pa');
+    assert.ok(twin.clashes(a) && !b.clashes(a), 'a copy of the file shares ids; another database does not');
+    fs.rmSync(tmp + '.a2', { force: true });
   } finally { fs.rmSync(tmp + '.a', { force: true }); fs.rmSync(tmp + '.b', { force: true }); }
 });

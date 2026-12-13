@@ -185,5 +185,13 @@ button[data-dirty]::after { content: "•"; margin-left: 4px; }
 .node.dbroot { font-weight: 600; margin-top: 4px; }
 .notesbox { white-space: pre-wrap; }
 .popmenu .menuhead { padding: 4px 10px; }
+/* icon buttons in the top bar sit close together */
+body[data-buttons="icons"] #tools { gap: 0; }
+body[data-buttons="icons"] #tools button { padding: 3px 4px; }
+body[data-buttons="icons"] .brandbtn { margin-right: 0; }
+/* "Select more" */
+.bar button.on { background: var(--sel); outline: 1px solid var(--accent); }
+th.tick, td.tick { width: 13px; max-width: none; padding-right: 0; } /* other cells are capped at 0 and ellipsised; this one must fit its box */
+td.tick input { display: block; margin: 0; }
 .tabpanels { margin-top: 12px; }
 .tabs button[hidden] { display: none; }

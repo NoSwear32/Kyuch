@@ -30,6 +30,8 @@ await new Promise((r) => mock.listen(0, '127.0.0.1', r));
 fs.rmSync(T + '/ud', { recursive: true, force: true }); fs.rmSync(T + '/e2e.kdbx', { force: true });
 fs.mkdirSync(T + '/ud', { recursive: true }); fs.writeFileSync(T + '/ud/config.json', JSON.stringify({ autoUpdateCheck: false }));
 const app = await _electron.launch({ executablePath: K + '/node_modules/electron/dist/electron', args: ['.', '--user-data-dir=' + T + '/ud'], cwd: K, env: { ...process.env, ELECTRON_ENABLE_LOGGING: '1', KYUCH_UPDATE_API: 'http://127.0.0.1:' + mock.address().port + '/api' } });
+// The tests get a clipboard of their own: the real one is yours, and on Wayland a window can only set it while it has focus.
+await app.evaluate(({ clipboard }) => { let held = ''; clipboard.writeText = (t) => { held = String(t); }; clipboard.readText = () => held; clipboard.clear = () => { held = ''; }; });
 await app.evaluate(({ dialog, BrowserWindow }, f) => {
   dialog.showSaveDialog = async () => ({ canceled: false, filePath: f });
   dialog.showMessageBox = async () => ({ response: 1 });
@@ -453,12 +455,12 @@ ok(JSON.stringify(roots) === JSON.stringify(['e2e', 'second']) && !(await page.i
 await shot('two-dbs');
 // copy two entries from the first database into the second
 await page.click('.node.dbroot >> nth=0'); await page.click('tbody tr:has-text("CopyA")'); await page.click('tbody tr:has-text("CopyB")', { modifiers: ['Control'] });
-ok((await page.textContent('#detail')).includes('2 entries selected') && (await page.locator('tbody tr.sel').count()) === 2, 'Ctrl-click selects several entries');
+ok((await page.textContent('#detail')).includes('2 selected') && (await page.locator('tbody tr.sel').count()) === 2, 'Ctrl-click selects several entries');
 await page.click('tbody tr:has-text("CopyB")', { button: 'right' });
-ok((await page.textContent('#ctxMenu')).includes('2 entries selected') && !(await page.textContent('#ctxMenu')).includes('Copy username'), 'right-clicking a selection offers actions for all of them');
-await page.hover('#ctxMenu .subwrap:has-text("Copy to")');
-const dests = await page.evaluate(() => [...document.querySelectorAll('#ctxMenu .subwrap')].find((w) => w.textContent.startsWith('Copy to')).querySelectorAll('.sub button').values().map((b) => b.textContent.trim()).toArray());
-ok(dests.includes('e2e') && dests.includes('second') && !dests.includes('Recycle Bin'), '"Copy to" lists the folders of every open database: ' + dests.join(', '));
+ok((await page.textContent('#ctxMenu')).includes('2 selected') && !(await page.textContent('#ctxMenu')).includes('Copy username'), 'right-clicking a selection offers actions for all of them');
+await page.hover('#ctxMenu .subwrap:has-text("Copy all to")');
+const dests = await page.evaluate(() => [...document.querySelectorAll('#ctxMenu .subwrap')].find((w) => w.textContent.startsWith('Copy all to')).querySelectorAll('.sub button').values().map((b) => b.textContent.trim()).toArray());
+ok(dests.includes('e2e') && dests.includes('second') && !dests.includes('Recycle Bin'), '"Copy all to" lists the folders of every open database: ' + dests.join(', '));
 await shot('copyto');
 await page.click('#ctxMenu .sub button:has-text("second")'); await page.waitForTimeout(400);
 await page.click('.node.dbroot >> nth=1');
@@ -495,9 +497,82 @@ await page.waitForFunction(() => document.querySelectorAll('.node.dbroot').lengt
 ok((await page.locator('.node.dbroot').count()) === 2, 'Open database adds another database to the view');
 await page.click('.node.dbroot >> nth=1'); await page.click('#list tbody tr:has-text("CopyA")');
 ok((await page.textContent('#status')).includes('second.kdbx'), 'the status bar shows the selected database');
+// ---- "Select more" ----
+await page.evaluate(async () => {
+  const root = S.dbs[0].root.id;
+  applyState(await kyuch.call('group:add', { parentId: root, name: 'Bulk' })); applyState(await kyuch.call('group:add', { parentId: root, name: 'Target' }));
+  const bulk = S.dbs[0].root.groups.find((g) => g.name === 'Bulk').id;
+  for (const title of ['S1', 'S2', 'S3', 'S4']) applyState(await kyuch.call('entry:add', { groupId: bulk, title, username: 'u', password: 'p' }));
+  expanded.add(root); render();
+});
+const titles = (folder, db = 0) => page.evaluate(([f, d]) => (S.dbs[d].root.groups.find((g) => g.name === f)?.entries ?? []).map((e) => e.title).sort().join(), [folder, db]);
+const more = '#list button[title="Select more"]', row = (t) => `#list tbody tr:has-text("${t}")`;
+const openBulk = () => page.click('.node:has-text("Bulk")');
+const tickTwo = async (a, b) => { await page.click(more); await page.click(row(a)); await page.click(row(b)); };
+await openBulk(); await tickTwo('S1', 'S2');
+ok((await page.locator('#list td.tick input:checked').count()) === 2 && (await page.textContent('#list .bar')).includes('2 selected'), 'Select more shows checkboxes, and a plain click ticks a row');
+await page.click(more);
+const selMenu = await page.textContent('#ctxMenu');
+ok(await page.isVisible('#ctxMenu') && ['Move all to', 'Copy all to', 'Delete all', 'Cancel'].every((t) => selMenu.includes(t)), 'pressing Select more again offers Move all to, Copy all to, Delete all, Cancel');
+await shot('selectmore');
+await page.click('#ctxMenu button:has-text("Cancel")');
+ok((await page.locator('#list td.tick').count()) === 0 && (await page.locator('#list tbody tr.sel').count()) === 0, 'Cancel leaves the mode with nothing selected');
+await tickTwo('S1', 'S2'); await page.click(row('S3'), { button: 'right' }); await page.hover('#ctxMenu .subwrap:has-text("Move all to")');
+await page.click('#ctxMenu .sub button:has-text("Target")'); await page.waitForTimeout(500);
+ok(await titles('Target') === 'S1,S2' && await titles('Bulk') === 'S3,S4', 'right-click, Move all to moves exactly the ticked entries (not the row under the pointer)');
+ok((await page.locator('#list td.tick').count()) === 0, 'and the mode ends');
+await tickTwo('S3', 'S4'); await page.click(more); await page.hover('#ctxMenu .subwrap:has-text("Copy all to")');
+await page.click('#ctxMenu .sub button:has-text("second")'); await page.waitForTimeout(500);
+ok((await page.evaluate(() => S.dbs[1].root.entries.map((e) => e.title))).filter((t) => t === 'S3' || t === 'S4').length === 2 && await titles('Bulk') === 'S3,S4', 'Copy all to copies into another database and keeps the originals');
+await openBulk(); await page.click(more); await page.click('#list', { button: 'right', position: { x: 40, y: 300 } });
+ok(await page.isVisible('#ctxMenu') && await page.isDisabled('#ctxMenu button:has-text("Delete all")') && await page.isEnabled('#ctxMenu button:has-text("Cancel")'), 'right-click beside the rows with nothing ticked: only Cancel is active');
+await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
+ok(!(await page.isVisible('#ctxMenu')) && (await page.locator('#list td.tick').count()) === 0, 'Esc closes the menu, then leaves the mode');
+await tickTwo('S3', 'S4'); await page.click(more); await page.click('#ctxMenu button:has-text("Delete all")'); await page.waitForTimeout(500);
+ok(await titles('Bulk') === '' && (await page.evaluate(() => S.dbs[0].root.groups.find((g) => g.isBin).entries.map((e) => e.title))).includes('S4'), 'Delete all moves the ticked entries to the Recycle Bin');
+// ---- right-click a database ----
+const dbMenu = async (n) => page.click(`.node.dbroot >> nth=${n}`, { button: 'right' });
+await dbMenu(1);
+const dbText = await page.textContent('#ctxMenu');
+ok(['Copy whole', 'Edit', 'Close database'].every((t) => dbText.includes(t)), 'right-clicking a database offers Copy whole, Edit, Close database');
+await page.hover('#ctxMenu .subwrap:has-text("Copy whole")');
+const wholeDests = await page.evaluate(() => [...document.querySelectorAll('#ctxMenu .sub button')].map((b) => b.textContent.trim()));
+ok(wholeDests[0] === 'e2e' && !wholeDests.includes('second'), 'Copy whole only offers folders of other databases: ' + wholeDests.join(', '));
+await page.click('#ctxMenu .sub button >> nth=0'); await page.waitForTimeout(600);
+ok((await titles('second')).includes('CopyA') && (await titles('second')).includes('S3'), 'Copy whole puts the database into a new folder of the other one');
+const wDb = await openEditor(async () => { await dbMenu(1); await page.click('#ctxMenu button:has-text("Edit")'); });
+ok(await wDb.inputValue('#fName') === 'second', 'Edit opens the settings of the whole database');
+await wDb.fill('#fName', 'renamed db'); await saveWin(wDb); await page.waitForTimeout(400);
+ok((await page.textContent('.node.dbroot >> nth=1')).includes('renamed db'), 'renaming it shows in the folder tree');
+await page.evaluate(async () => applyState(await kyuch.call('group:update', { id: S.dbs[1].root.id, name: 'second' })));
+await page.click('#btnSave'); await page.waitForTimeout(600);
+await dbMenu(1); await page.click('#ctxMenu button:has-text("Close database")'); await page.waitForFunction(() => document.querySelectorAll('.node.dbroot').length === 1);
+ok(true, 'Close database from the right-click menu closes that one');
+await viaLogoMenu('#mOpen')(); await page.waitForSelector('#pwDlg[open]'); await page.fill('#pwIn', 'pw2'); await page.press('#pwIn', 'Enter');
+await page.waitForFunction(() => document.querySelectorAll('.node.dbroot').length === 2);
+fs.copyFileSync(T + '/second.kdbx', T + '/twin.kdbx');
+const twin = await page.evaluate(async (p) => kyuch.call('db:open', { path: await kyuch.call('pick:open'), password: 'pw2' }).then(() => 'opened', (e) => e.message), await app.evaluate(({ dialog }, f) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [f] }); }, T + '/twin.kdbx'));
+ok(/copy of a database/.test(twin), 'a copy of an open database file is refused, since both would answer to the same ids: ' + twin);
 // lock locks all of them
 await page.click('#btnLock'); await page.waitForSelector('#lock:not([hidden])');
 ok((await page.locator('#recent .recentrow').count()) >= 1, 'Lock closes every open database');
+await page.click('#recent .recentrow:has-text("e2e") .grow'); await page.fill('#unlockPw', 'hunter2'); await page.press('#unlockPw', 'Enter'); await page.waitForSelector('#app:not([hidden])');
+await page.click('.node.dbroot');
+// ---- "Add already opened database" ----
+const savedRows = () => page.evaluate(() => [...document.querySelectorAll('#recent .recentrow .grow')].map((b) => b.textContent));
+await viaLogoMenu('#mAddOpened')(); await page.waitForSelector('#lock:not([hidden])'); await page.waitForSelector('#recent .recentrow:has-text("second")');
+ok(!(await savedRows()).some((t) => t.includes('e2e')) && await page.isVisible('#lockBack') && !(await page.isVisible('#btnAdd')), 'Add already opened database shows the saved databases that are not open: ' + (await savedRows()).join(', '));
+await shot('addsaved');
+await page.click('#lockBack');
+ok(await page.isVisible('#app') && !(await page.isVisible('#lock')) && await page.isVisible('#btnAdd'), 'Back returns to the open database');
+await viaLogoMenu('#mAddOpened')(); await page.waitForSelector('#lockBack:not([hidden])'); await page.keyboard.press('Escape');
+ok(await page.isVisible('#app'), 'so does Esc');
+await viaLogoMenu('#mAddOpened')(); await page.click('#recent .recentrow:has-text("second") .grow'); await page.fill('#unlockPw', 'pw2'); await page.press('#unlockPw', 'Enter');
+await page.waitForFunction(() => document.querySelectorAll('.node.dbroot').length === 2);
+ok(await page.isVisible('#app') && !(await page.isVisible('#lock')) && (await page.textContent('#status')).includes('second.kdbx'), 'the saved database opens next to the current one and is selected');
+ok(await page.evaluate(() => [...document.querySelectorAll('#logoMenu button')].every((b) => b.title.length > 10)), 'every option in the logo menu explains itself on hover');
+ok(await page.evaluate(() => { const b = [...document.querySelectorAll('#tools button[data-i]')].map((x) => x.getBoundingClientRect()); return b.at(-1).right - b[0].left < 120; }), 'the top-left icons sit close together');
+await page.click('#btnLock'); await page.waitForSelector('#lock:not([hidden])');
 await page.click('#recent .recentrow:has-text("e2e") .grow'); await page.fill('#unlockPw', 'hunter2'); await page.press('#unlockPw', 'Enter'); await page.waitForSelector('#app:not([hidden])');
 await page.click('.node.dbroot');
 

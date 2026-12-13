@@ -1,6 +1,6 @@
 {
   "name": "kyuch",
-  "version": "0.9.1",
+  "version": "0.10.0",
   "description": "Kyuch - a KeePass-compatible password manager",
   "main": "main.js",
   "scripts": {

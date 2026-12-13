@@ -13,16 +13,17 @@
   <div class="menuwrap">
     <button id="brandBtn" class="brandbtn" aria-haspopup="menu" aria-expanded="false" title="Menu"><span id="brand" class="brand logoword" role="img" aria-label="Kyuch"></span></button>
     <div id="logoMenu" class="popmenu" role="menu" hidden>
-      <button id="mNew" role="menuitem">New database…</button>
-      <button id="mOpen" role="menuitem">Open database…</button>
+      <button id="mNew" role="menuitem" title="Create a new password database file">New database…</button>
+      <button id="mOpen" role="menuitem" title="Choose a database file and add it to the view">Open database…</button>
+      <button id="mAddOpened" role="menuitem" class="needs-db" title="Pick one of your saved databases and add it next to the open ones">Add already opened database</button>
       <hr class="sep needs-db">
-      <button id="mLock" role="menuitem" class="needs-db">Lock</button>
-      <button id="mClose" role="menuitem" class="needs-db">Close database</button>
+      <button id="mLock" role="menuitem" class="needs-db" title="Lock every open database (Ctrl+L)">Lock</button>
+      <button id="mClose" role="menuitem" class="needs-db" title="Close the selected database and take it off the list of saved databases">Close database</button>
       <hr class="sep">
-      <button id="mSettings" role="menuitem">Settings</button>
-      <button id="mAbout" role="menuitem">About</button>
+      <button id="mSettings" role="menuitem" title="Themes, security, auto-type and accessibility">Settings</button>
+      <button id="mAbout" role="menuitem" title="Version and updates">About</button>
       <hr class="sep">
-      <button id="mQuit" role="menuitem">Quit Kyuch</button>
+      <button id="mQuit" role="menuitem" title="Lock the databases and close Kyuch completely">Quit Kyuch</button>
     </div>
   </div>
   <div id="tools">
@@ -48,6 +49,7 @@
 <main id="lock" hidden>
   <div class="card">
     <span class="mark logomark" role="img" aria-label=""></span><span class="word logoword" role="img" aria-label="Kyuch"></span>
+    <div id="addHint" class="muted" hidden>Add a database to the open ones</div>
     <div id="recent"></div>
     <form id="unlockForm" hidden>
       <div class="muted" id="unlockPath"></div>
@@ -58,6 +60,7 @@
       <button id="btnNewDb">New database…</button>
       <button id="btnOpenDb">Open file…</button>
     </div>
+    <button id="lockBack" hidden>Back</button>
     <p class="error" id="lockErr"></p>
   </div>
 </main>
