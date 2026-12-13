@@ -54,6 +54,13 @@ function show(dlg) {
   return new Promise((r) => dlg.addEventListener('close', () => r(dlg.returnValue === 'ok'), { once: true }));
 }
 
+// Enter in a dialog field means OK. Left to itself the browser presses the form's first submit button, which is Cancel.
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || e.isComposing || !e.target.matches('dialog input:not([type=checkbox])')) return;
+  e.preventDefault();
+  e.target.form.querySelector('button[value=ok]:not([hidden])')?.click(); // no OK button (the generator on its own): Enter does nothing
+});
+
 // ---------- theme: explicit data-theme wins, "system" follows the OS ----------
 const isDark = () => {
   const t = THEMES.find((x) => x.id === document.documentElement.dataset.theme);

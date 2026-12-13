@@ -63,7 +63,7 @@ const rowsOf = (p) => p.evaluate(() => [...document.querySelectorAll('#gList .ge
 const ok = (c, m) => { if (!c) throw new Error('FAIL: ' + m); console.log('ok:', m); };
 
 await page.click('#btnNewDb');
-await page.fill('#nPw', 'hunter2'); await page.fill('#nPw2', 'hunter2'); await page.click('#newDbForm button.primary');
+await page.fill('#nPw', 'hunter2'); await page.fill('#nPw2', 'hunter2'); await page.press('#nPw2', 'Enter');
 await page.waitForSelector('#app:not([hidden])');
 ok(true, 'database created and app shown');
 
@@ -163,6 +163,8 @@ ok(four.length === 4 && clip === four.join('\n'), 'Copy all puts exactly the 4 l
 await wG.fill('#gCount', '12'); await shotWin('genmulti', 'genwin.html'); await wG.fill('#gCount', '4');
 await wG.click('#gRegen'); ok(JSON.stringify(await rows()) !== JSON.stringify(four), 'Regenerate makes a fresh list');
 await wG.uncheck('#gMulti');
+await wG.press('#gLenN', 'Enter'); await wG.waitForTimeout(300);
+ok(!wG.isClosed(), 'Enter in a generator field does not close the generator window');
 ok((await wG.inputValue('#gOut')).length === 32 && !(await wG.isVisible('#gList')), 'unchecking returns to a single password');
 await closeWin(wG, '#genForm button[value=cancel]');
 ok(wG.isClosed(), 'Close closes the generator window');
@@ -268,7 +270,8 @@ await page.waitForFunction(() => /^\d{3} \d{3}$/.test((document.querySelector('#
 const dShown = (await page.textContent('#detail .otpcode')).replace(' ', '');
 ok((await page.textContent('#detail')).includes('One-time password') && near('JBSWY3DPEHPK3PXP').includes(dShown), 'detail pane shows the live code: ' + dShown);
 await page.click('#detail .field:has-text("One-time password") button'); await page.waitForTimeout(200);
-ok(near('JBSWY3DPEHPK3PXP').includes(await app.evaluate(({ clipboard }) => clipboard.readText())), 'Copy puts the current code (not the secret) on the clipboard'); // tolerant of a 30 s window rollover
+const copied = await app.evaluate(({ clipboard }) => clipboard.readText());
+ok(near('JBSWY3DPEHPK3PXP').includes(copied), 'Copy puts the current code (not the secret) on the clipboard ' + JSON.stringify({ length: copied.length, digits: /^\d+$/.test(copied), toast: await page.textContent('#toast') })); // tolerant of a 30 s window rollover
 const wEd = await editEntryWin(); await wEd.click('#tabBtnOtp');
 await wEd.waitForFunction(() => /^\d{3} \d{3}$/.test(document.getElementById('oCode').textContent));
 ok((await wEd.inputValue('#oSecret')).startsWith('otpauth://totp/') && (await wEd.inputValue('#oSecret')).includes('JBSWY3DPEHPK3PXP'), 'editing shows the stored otpauth:// link');
@@ -443,7 +446,7 @@ ok((await looks('#btnSave')).icon, 'and back to icons');
 fs.rmSync(T + '/second.kdbx', { force: true });
 await app.evaluate(({ dialog }, f) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: f }); }, T + '/second.kdbx');
 await viaLogoMenu('#mNew')(); await page.waitForSelector('#newDbDlg[open]');
-await page.fill('#nPw', 'pw2'); await page.fill('#nPw2', 'pw2'); await page.click('#newDbForm button.primary');
+await page.fill('#nPw', 'pw2'); await page.fill('#nPw2', 'pw2'); await page.press('#nPw2', 'Enter');
 await page.waitForFunction(() => document.querySelectorAll('.node.dbroot').length === 2);
 const roots = await page.evaluate(() => [...document.querySelectorAll('.node.dbroot')].map((n) => n.textContent.replace(/^\s*[▾▸]?\s*/, '').trim().replace(/ •$/, '')));
 ok(JSON.stringify(roots) === JSON.stringify(['e2e', 'second']) && !(await page.isVisible('#lock')), 'a second database is added to the view without closing the first, stacked in the folder tree: ' + roots.join(' | '));
@@ -485,9 +488,9 @@ ok(!(await page.isVisible('#lock')) && (await page.evaluate(() => kyuch.call('cf
 // add it back with Open database…, with a wrong password first
 await app.evaluate(({ dialog }, f) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [f] }); }, T + '/second.kdbx');
 await viaLogoMenu('#mOpen')(); await page.waitForSelector('#pwDlg[open]');
-await page.fill('#pwIn', 'nope'); await page.click('#pwForm button.primary'); await page.waitForTimeout(500);
+await page.fill('#pwIn', 'nope'); await page.press('#pwIn', 'Enter'); await page.waitForTimeout(500);
 ok(await page.evaluate(() => document.getElementById('pwDlg').open) && (await page.textContent('#pwErr')) === 'Wrong master password', 'Open database asks for the password in a dialog; a wrong one is reported there and the dialog stays');
-await page.fill('#pwIn', 'pw2'); await page.click('#pwForm button.primary');
+await page.fill('#pwIn', 'pw2'); await page.press('#pwIn', 'Enter');
 await page.waitForFunction(() => document.querySelectorAll('.node.dbroot').length === 2);
 ok((await page.locator('.node.dbroot').count()) === 2, 'Open database adds another database to the view');
 await page.click('.node.dbroot >> nth=1'); await page.click('#list tbody tr:has-text("CopyA")');
